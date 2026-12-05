@@ -12,16 +12,43 @@ spec:
       labels:
         app: spring-boot-devops-demo
     spec:
+      terminationGracePeriodSeconds: 30
       containers:
       - name: app
         image: docker.io/tausifaa/spring-boot-devops-demo:latest
         ports:
-        - containerPort: 8080
-        readinessProbe:
+        - name: http
+          containerPort: 8080
+        env:
+        - name: SERVER_PORT
+          value: "8080"
+        - name: APP_LOG_LEVEL
+          value: "INFO"
+        # Gives the JVM time to start before liveness kicks in (up to 30 x 5s = 150s)
+        startupProbe:
           httpGet:
-            path: /actuator/health
-            port: 8080
+            path: /actuator/health/liveness
+            port: http
+          periodSeconds: 5
+          failureThreshold: 30
+        # Restart the container if the app is broken/deadlocked
         livenessProbe:
           httpGet:
-            path: /actuator/health
-            port: 8080
+            path: /actuator/health/liveness
+            port: http
+          periodSeconds: 10
+          timeoutSeconds: 2
+          failureThreshold: 3
+        # Remove the pod from Service endpoints when it cannot serve traffic
+        readinessProbe:
+          httpGet:
+            path: /actuator/health/readiness
+            port: http
+          periodSeconds: 5
+          timeoutSeconds: 2
+          failureThreshold: 3
+        lifecycle:
+          # Let the Service/ingress stop routing to this pod before shutdown begins
+          preStop:
+            exec:
+              command: ["sh", "-c", "sleep 5"]
